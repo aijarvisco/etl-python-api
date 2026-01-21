@@ -1,21 +1,23 @@
 import os
+from functools import lru_cache
 
 from dotenv import load_dotenv
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from supabase import Client, create_client
 
 load_dotenv()
 
-# Supabase config (use env vars in production)
-SUPABASE_URL = os.getenv("SUPABASE_URL")
-SUPABASE_KEY = os.getenv("SUPABASE_KEY")
-supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
-
-
 app = FastAPI()
 
-# Vercel serverless function handler
-handler = app
+
+@lru_cache
+def get_supabase() -> Client:
+    """Lazily initialize Supabase client (cached after first call)."""
+    url = os.getenv("SUPABASE_URL")
+    key = os.getenv("SUPABASE_KEY")
+    if not url or not key:
+        raise ValueError("SUPABASE_URL and SUPABASE_KEY must be set")
+    return create_client(url, key)
 
 
 @app.get("/")
@@ -32,7 +34,7 @@ def get_health():
 def query_customers():
     """Query customers table"""
     try:
-        response = supabase.table("customers").select("*").limit(10).execute()
+        response = get_supabase().table("customers").select("*").limit(10).execute()
         return {"data": response.data, "count": len(response.data)}
     except Exception as e:
         return {"error": str(e)}
@@ -42,7 +44,9 @@ def query_customers():
 def query_customer_by_id(id: int):
     """Query customers table by ID"""
     try:
-        response = supabase.table("customers").select("*").eq("cust_id", id).execute()
+        response = (
+            get_supabase().table("customers").select("*").eq("cust_id", id).execute()
+        )
         return {"data": response.data, "count": len(response.data)}
     except Exception as e:
         return {"error": str(e)}
@@ -53,7 +57,11 @@ def query_customer_orders(id: int):
     """Query transactions table by customer ID"""
     try:
         response = (
-            supabase.table("Retail Store Sales").select("*").eq("cust_id", id).execute()
+            get_supabase()
+            .table("Retail Store Sales")
+            .select("*")
+            .eq("cust_id", id)
+            .execute()
         )
         return {"data": response.data, "count": len(response.data)}
     except Exception as e:
@@ -64,7 +72,7 @@ def query_customer_orders(id: int):
 def query_transactions():
     """Query transactions table"""
     try:
-        response = supabase.table("Retail Store Sales").select("*").execute()
+        response = get_supabase().table("Retail Store Sales").select("*").execute()
         return {"data": response.data, "count": len(response.data)}
     except Exception as e:
         return {"error": str(e)}
@@ -75,7 +83,8 @@ def query_transaction_by_id(id: int):
     """Query transactions table by ID"""
     try:
         response = (
-            supabase.table("Retail Store Sales")
+            get_supabase()
+            .table("Retail Store Sales")
             .select("*")
             .eq("transaction_id", id)
             .execute()
